@@ -1,7 +1,7 @@
 import { test, expect } from './admin-fixture.js';
 import { imageFile } from '../image-fixture.js';
 
-test('Exactly two uploads and required mapping save one persistent draft; publish and archive explicitly', async ({
+test('Only a saved approved revision shows the banner through draft, review, publication and archive', async ({
   page,
   request,
 }) => {
@@ -9,6 +9,11 @@ test('Exactly two uploads and required mapping save one persistent draft; publis
   const topic = tax.topics.find((t: { name: string }) => t.name === 'TEST ONLY Momentum'),
     chapter = tax.chapters.find((c: { id: string }) => c.id === topic.parentId),
     subtopic = tax.subtopics.find((s: { parentId: string }) => s.parentId === topic.id);
+  const banner = page.getByText('✓ APPROVED', { exact: true });
+  const savedDetails = page.getByText(/^Question ID:/);
+  const notice = page.getByRole('status');
+  const save = page.getByRole('button', { name: 'Save Question', exact: true });
+  const publish = page.getByRole('button', { name: 'Publish Question', exact: true });
   await page.goto('/edit/new');
   await expect(page.locator('input[type=file]')).toHaveCount(2);
   await expect(page.locator('main select')).toHaveCount(6);
@@ -32,23 +37,75 @@ test('Exactly two uploads and required mapping save one persistent draft; publis
     .getByLabel('Answer Picture', { exact: true })
     .setInputFiles({ name: 'answer.png', mimeType: a.mimetype, buffer: a.buffer });
   await expect(page.getByAltText('Question picture preview')).toBeVisible();
-  await page.getByRole('button', { name: 'Save Question', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Saved draft question');
+  await save.click();
+  await expect(notice).toContainText('Saved draft question');
+  await expect(banner).toHaveCount(0);
   const id = page.url().split('/').pop()!;
   await page.reload();
   await expect(page.getByLabel('Total Marks')).toHaveValue('7');
   await expect(page.getByLabel('Difficulty', { exact: true })).toHaveValue('medium');
   await expect(page.getByAltText('Answer picture preview')).toBeVisible();
   await page.getByLabel('Total Marks').fill('8');
-  await page.getByRole('button', { name: 'Save Question', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(id);
+  await save.click();
+  await expect(notice).toContainText('Saved draft question ' + id);
+  await expect(savedDetails).toContainText('draft - revision 2');
+  await expect(banner).toHaveCount(0);
   expect(page.url().endsWith(id)).toBe(true);
   page.on('dialog', (d) => d.accept());
-  await page.getByRole('button', { name: 'Publish Question', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('now approved');
+  await page.getByRole('button', { name: 'Mark for review', exact: true }).click();
+  await expect(notice).toContainText('now reviewing');
+  await page.getByLabel('Total Marks').fill('9');
+  await save.click();
+  await expect(notice).toContainText('Saved reviewing question ' + id);
+  await expect(savedDetails).toContainText('reviewing - revision 4');
+  await expect(banner).toHaveCount(0);
+
+  let release!: () => void;
+  const approvalResponse = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/api/questions/' + id + '/status',
+    async (route) => {
+      await approvalResponse;
+      await route.fulfill({ status: 503, json: { error: 'TEST ONLY approval failed' } });
+    },
+    { times: 1 },
+  );
+  await publish.click();
+  try {
+    await expect(publish).toBeDisabled();
+    await expect(banner).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert')).toContainText('approval failed');
+  await expect(savedDetails).toContainText('reviewing - revision 4');
+  await expect(notice).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+
+  await publish.click();
+  await expect(notice).toContainText('now approved');
+  await expect(banner).toBeInViewport({ ratio: 1 });
+  await expect(savedDetails).toContainText('approved - revision 5');
   await expect(page.getByLabel('Confirm replacement of the published question')).toBeVisible();
+  await page.reload();
+  await expect(banner).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole('link', { name: 'Preview saved question', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Question', exact: true })).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  await page.getByRole('link', { name: 'Edit question', exact: true }).click();
+  await expect(banner).toBeInViewport({ ratio: 1 });
+  await page.getByLabel('Confirm replacement of the published question').check();
+  await page.getByLabel('Total Marks').fill('10');
+  await save.click();
+  await expect(notice).toContainText('Saved approved question ' + id);
+  await expect(savedDetails).toContainText('approved - revision 6');
+  await expect(banner).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: 'Archive Question', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('now retired');
+  await expect(notice).toContainText('now retired');
+  await expect(banner).toHaveCount(0);
 });
 
 test('Optional subtopic permits paired upload, clearing, topic changes and adding later without replacing assets', async ({
@@ -134,6 +191,7 @@ test('Failed save shows an error without success or premature navigation', async
   await page.getByRole('button', { name: 'Save Question', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('durable save failed');
   await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.getByText('✓ APPROVED', { exact: true })).toBeVisible();
   expect(page.url().endsWith(id)).toBe(true);
 });
 test('Missing existing question cannot accidentally become a new question', async ({ page }) => {

@@ -481,6 +481,23 @@ button:not([class]) {
   background: #e6effa;
   color: #244f7d;
 }
+.approval-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+  padding: clamp(0.85rem, 2vw, 1.25rem);
+  border-radius: 8px;
+  background: #14613d;
+  color: #fff;
+  font-size: clamp(1.5rem, 1.125rem + 2vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.approval-banner > span {
+  font-size: 1.25em;
+  line-height: 1;
+}
 .muted {
   color: var(--muted);
   font-size: 0.9rem;

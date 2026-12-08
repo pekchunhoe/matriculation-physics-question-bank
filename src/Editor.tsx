@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Taxonomy } from '../shared/schema';
 import { imageLimits, type ImageQuestion, type ImageQuestionInput } from '../shared/image-question';
 import { api, json } from './api';
@@ -29,6 +29,7 @@ export function Editor({ tax, id }: { tax: Taxonomy; id?: string }) {
     [confirmed, setConfirmed] = useState(false),
     [replaceRetiredMapping, setReplaceRetiredMapping] = useState(false);
   const [loading, setLoading] = useState(Boolean(id && id !== 'new'));
+  const heading = useRef<HTMLDivElement>(null);
   const legacy = new URLSearchParams(location.search).get('legacy');
   const qPreview = usePreview(question, saved?.questionImage.url),
     aPreview = usePreview(answer, saved?.answerImage?.url);
@@ -97,6 +98,7 @@ export function Editor({ tax, id }: { tax: Taxonomy; id?: string }) {
       history.replaceState(null, '', '/edit/' + result.question.id);
       for (const input of document.querySelectorAll<HTMLInputElement>('input[type=file]'))
         input.value = '';
+      if (result.question.status === 'approved') heading.current?.scrollIntoView();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -124,6 +126,7 @@ export function Editor({ tax, id }: { tax: Taxonomy; id?: string }) {
       );
       setSaved(q);
       setNotice(`Question ${q.id} is now ${q.status}.`);
+      if (q.status === 'approved') heading.current?.scrollIntoView();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -157,13 +160,23 @@ export function Editor({ tax, id }: { tax: Taxonomy; id?: string }) {
     }
   }
   if (loading) return <p role="status">Loading question...</p>;
+  const approvalBanner = saved?.status === 'approved' && (
+    <p className="approval-banner">
+      <span aria-hidden="true">✓</span> APPROVED
+    </p>
+  );
+  const savedDetails = saved && (
+    <p>
+      Question ID: <code>{saved.id}</code> - <strong>{saved.status}</strong> - revision{' '}
+      {saved.revision}
+    </p>
+  );
   if (saved?.unassigned)
     return (
       <section className="panel">
         <h1>Unassigned question</h1>
-        <p>
-          <code>{saved.id}</code>
-        </p>
+        {approvalBanner}
+        {savedDetails}
         <a className="button" href="/admin/unassigned">
           Reassign in Unassigned Questions
         </a>
@@ -173,22 +186,18 @@ export function Editor({ tax, id }: { tax: Taxonomy; id?: string }) {
   const keepingRetiredMapping = Boolean(retiredMapping && !replaceRetiredMapping);
   return (
     <>
+      <div ref={heading}>
+        <p className="eyebrow">ADMINISTRATOR</p>
+        <h1>{saved ? 'Edit question' : 'Add question'}</h1>
+      </div>
+      {approvalBanner}
       <div className="page-heading">
-        <div>
-          <p className="eyebrow">ADMINISTRATOR</p>
-          <h1>{saved ? 'Edit question' : 'Add question'}</h1>
-          <p>One question picture and its matching answer picture.</p>
-        </div>
+        <p>One question picture and its matching answer picture.</p>
         <a href="/admin/legacy" className="button">
           Legacy archive
         </a>
       </div>
-      {saved && (
-        <p>
-          Question ID: <code>{saved.id}</code> - <strong>{saved.status}</strong> - revision{' '}
-          {saved.revision}
-        </p>
-      )}
+      {savedDetails}
       {legacy && !saved && (
         <p className="notice">
           The original legacy record stays preserved. This image pair will use Question ID {legacy}{' '}
